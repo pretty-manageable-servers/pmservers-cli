@@ -59,6 +59,45 @@ async fn access_show_and_request() {
         .stdout(predicate::str::contains("waiting for review"));
 }
 
+/// Runs `pms access show` against `body` and checks the "Container space" row.
+async fn access_show_space_row(body: serde_json::Value, shown: &str) {
+    let (api, env) = setup().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/account/access"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(body))
+        .mount(&api)
+        .await;
+    let row = format!(r"Container space:\s+{shown}\s");
+    env.cmd(&api.uri())
+        .args(["access", "show"])
+        .assert()
+        .success()
+        .stdout(predicate::str::is_match(row).unwrap());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn access_show_prefers_space_over_vcluster() {
+    let mut body = access("approved");
+    body["space"] = json!("ready");
+    body["vcluster"] = json!("none");
+    access_show_space_row(body, "ready").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn access_show_falls_back_to_vcluster_from_an_old_api() {
+    let mut body = access("approved");
+    body["vcluster"] = json!("ready");
+    access_show_space_row(body, "ready").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn access_show_says_moving() {
+    let mut body = access("approved");
+    body["space"] = json!("moving");
+    body["vcluster"] = json!("ready");
+    access_show_space_row(body, "Moving").await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn list_show_and_the_approval_error() {
     let (api, env) = setup().await;

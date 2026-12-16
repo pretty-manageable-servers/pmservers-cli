@@ -23,13 +23,30 @@ impl PowerAction {
     }
 }
 
+/// The account's container space (namespace isolation). Unknown states parse as `Unknown`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SpaceState {
+    None,
+    Creating,
+    Ready,
+    Failed,
+    Deleting,
+    Moving,
+    #[serde(other)]
+    Unknown,
+}
+
 /// What the account may do with containers. `access` is none, pending, approved or rejected.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Access {
     pub access: String,
     /// gvisor or native.
     pub runtime: String,
-    /// none, creating, ready, failed or deleting.
+    /// Missing from APIs that predate namespace isolation.
+    #[serde(default)]
+    pub space: Option<SpaceState>,
+    /// Deprecated: use `space`. none, creating, ready, failed or deleting.
     pub vcluster: String,
     #[serde(default)]
     pub reason: Option<String>,

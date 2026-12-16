@@ -1,7 +1,7 @@
 mod common;
 
 use pms_client::containers::{
-    CreateContainer, CreateRegistryCredential, PowerAction, UpdateContainer,
+    Access, CreateContainer, CreateRegistryCredential, PowerAction, SpaceState, UpdateContainer,
 };
 use serde_json::json;
 use wiremock::matchers::{body_json, method, path, query_param, query_param_is_missing};
@@ -38,6 +38,49 @@ async fn access_state_and_request() {
     let a = client.request_access("Batch jobs").await.unwrap();
     assert_eq!(a.access, "pending");
     assert_eq!(a.reason.as_deref(), Some("Batch jobs"));
+}
+
+/// Reads `/v1/account/access`. `space` is left out of the body when `None`, like an old API.
+async fn read_access(space: Option<&str>, vcluster: &str) -> Access {
+    let (server, client) = common::setup().await;
+    let mut body = json!({"access": "approved", "runtime": "gvisor", "vcluster": vcluster,
+                          "reason": null, "note": null, "requested_at": null, "decided_at": null});
+    if let Some(space) = space {
+        body["space"] = json!(space);
+    }
+    Mock::given(method("GET"))
+        .and(path("/v1/account/access"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(body))
+        .mount(&server)
+        .await;
+    client.access().await.unwrap()
+}
+
+#[tokio::test]
+async fn access_reads_space_and_vcluster() {
+    let a = read_access(Some("ready"), "ready").await;
+    assert_eq!(a.space, Some(SpaceState::Ready));
+    assert_eq!(a.vcluster, "ready");
+}
+
+#[tokio::test]
+async fn access_from_an_old_api_has_no_space() {
+    let a = read_access(None, "ready").await;
+    assert_eq!(a.space, None);
+    assert_eq!(a.vcluster, "ready");
+}
+
+#[tokio::test]
+async fn access_space_moving() {
+    let a = read_access(Some("moving"), "ready").await;
+    assert_eq!(a.space, Some(SpaceState::Moving));
+}
+
+#[tokio::test]
+async fn access_unknown_states_do_not_break_parsing() {
+    let a = read_access(Some("archived"), "bogus").await;
+    assert_eq!(a.space, Some(SpaceState::Unknown));
+    assert_eq!(a.vcluster, "bogus");
 }
 
 #[tokio::test]
